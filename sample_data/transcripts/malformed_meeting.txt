@@ -1,0 +1,3 @@
+[00:01:12] Sarah: We need to finish the API.
+This line does not have a timestamp or speaker!
+[00:01:30] Sarah: Great.

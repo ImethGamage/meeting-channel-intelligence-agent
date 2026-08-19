@@ -1,0 +1,3 @@
+[00:01:12] Sarah: We need to finish the API.
+[00:01:20] John: I'll finish it by Friday.
+[00:01:30] Sarah: Great.

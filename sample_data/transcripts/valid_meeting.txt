@@ -1,0 +1,5 @@
+[00:01:12] Sarah: We need to finish the API.
+[00:01:20] John: I'll finish it by Friday.
+[00:01:30] Sarah: Great. Let's make sure we write unit tests as well.
+[00:01:45] John: Absolutely, I will add pytest coverage for routers and services.
+[00:02:00] Sarah: We will launch Phase 1 by the end of today.
