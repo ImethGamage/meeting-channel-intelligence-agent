@@ -1,10 +1,19 @@
 from fastapi import FastAPI
+from contextlib import asynccontextmanager
 from backend.app.routers.sources import router as sources_router
+from backend.app.database import init_db
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Initialize the tables on startup
+    init_db()
+    yield
 
 app = FastAPI(
-    title="Meeting & Channel Intelligence Agent - Phase 1",
-    description="Minimal backend for transcript ingestion and compliance consent gate",
-    version="1.0.0",
+    title="Meeting & Channel Intelligence Agent - Phase 2A",
+    description="Backend with SQLite persistence for transcript ingestion and compliance consent gate",
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
 # Register routers

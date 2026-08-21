@@ -58,6 +58,8 @@ def test_api_accepts_valid_transcript():
     assert response.status_code == 201
     
     data = response.json()
+    assert "source_id" in data
+    assert data["source_id"].startswith("src_")
     assert data["metadata"]["title"] == "Project Sync"
     assert len(data["segments"]) == 2
     assert data["segments"][0]["speaker"] == "Sarah"

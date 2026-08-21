@@ -1,13 +1,24 @@
-from fastapi import APIRouter, HTTPException, status
-from backend.app.schemas.source_schemas import SourceIngestionRequest, SourceIngestionResponse
+import uuid
+import sqlite3
+from typing import List
+from fastapi import APIRouter, HTTPException, status, Depends
+from backend.app.schemas.source_schemas import (
+    SourceIngestionRequest,
+    SourceIngestionResponse,
+    StoredSourceSummary,
+    StoredSourceResponse
+)
 from backend.app.services.consent_service import ConsentService, ConsentRefusedError
 from backend.app.services.ingestion_service import IngestionService, MalformedTranscriptError
+from backend.app.services.source_persistence_service import SourcePersistenceService
+from backend.app.database import get_db
 
 router = APIRouter()
 
 # Initialize services (keeping it simple as per instructions)
 consent_service = ConsentService()
 ingestion_service = IngestionService()
+persistence_service = SourcePersistenceService()
 
 @router.get("/health", status_code=status.HTTP_200_OK)
 def health_check():
@@ -19,18 +30,30 @@ def health_check():
     response_model=SourceIngestionResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def ingest_source(payload: SourceIngestionRequest):
+def ingest_source(payload: SourceIngestionRequest, db: sqlite3.Connection = Depends(get_db)):
     """
     Accepts raw transcript text along with metadata.
-    Enforces consent validation and parses the transcript into structured, ordered segments.
+    Enforces consent validation, parses the transcript into structured segments,
+    and persists everything to SQLite database.
     """
-    # 1. Consent Gate Check (raised ConsentRefusedError triggers 403)
+    source_id = f"src_{uuid.uuid4()}"
+
+    # 1. Consent Gate Check (raised ConsentRefusedError triggers 403 and persists refusal details)
     try:
         consent_service.verify_consent(payload.metadata)
     except ConsentRefusedError as e:
+        refusal_reason = str(e)
+        try:
+            persistence_service.save_refused_source(db, source_id, payload.metadata, refusal_reason)
+        except Exception as db_err:
+            # If database persistence itself fails, we raise an HTTP 500
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Database error during refusal logging: {str(db_err)}"
+            )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=str(e)
+            detail=refusal_reason
         )
 
     # 2. Transcript Parsing & Normalization (raised MalformedTranscriptError triggers 400)
@@ -42,8 +65,63 @@ def ingest_source(payload: SourceIngestionRequest):
             detail=str(e)
         )
 
-    # 3. Build and return structured response
+    # 3. Add generated IDs to segments
+    for segment in normalized_segments:
+        segment.id = f"seg_{uuid.uuid4()}"
+
+    # 4. SQLite persistence
+    try:
+        persistence_service.save_ingested_source(db, source_id, payload.metadata, normalized_segments)
+    except Exception as db_err:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Database storage failed: {str(db_err)}"
+        )
+
+    # 5. Build and return structured response
     return SourceIngestionResponse(
+        source_id=source_id,
         metadata=payload.metadata,
         segments=normalized_segments
     )
+
+@router.get(
+    "/sources",
+    response_model=List[StoredSourceSummary],
+    status_code=status.HTTP_200_OK,
+)
+def list_sources(db: sqlite3.Connection = Depends(get_db)):
+    """
+    Retrieves all stored sources summary from the database.
+    """
+    try:
+        return persistence_service.list_sources(db)
+    except Exception as db_err:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Database list failed: {str(db_err)}"
+        )
+
+@router.get(
+    "/sources/{source_id}",
+    response_model=StoredSourceResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_source(source_id: str, db: sqlite3.Connection = Depends(get_db)):
+    """
+    Retrieves details of a single source along with its ordered segments.
+    """
+    try:
+        source_details = persistence_service.get_source(db, source_id)
+    except Exception as db_err:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Database lookup failed: {str(db_err)}"
+        )
+
+    if not source_details:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Source with ID {source_id} not found."
+        )
+    return source_details

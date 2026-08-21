@@ -9,3 +9,8 @@ env/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# SQLite databases
+*.db
+*.sqlite3
+meeting_agent.db
