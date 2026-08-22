@@ -1,0 +1,162 @@
+[
+  {
+    "message_id": "msg_001",
+    "channel": "general",
+    "author": "Alice",
+    "timestamp": "2026-08-22T10:00:00Z",
+    "text": "Good morning team!",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_002",
+    "channel": "general",
+    "author": "Bob",
+    "timestamp": "2026-08-22T10:01:00Z",
+    "text": "Hey Alice! Hope you are doing well.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_003",
+    "channel": "general",
+    "author": "Charlie",
+    "timestamp": "2026-08-22T10:05:00Z",
+    "text": "I've decided we will use PostgreSQL for the main database.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_004",
+    "channel": "Alice-Bob",
+    "author": "Alice",
+    "timestamp": "2026-08-22T10:06:00Z",
+    "text": "Wait, Alice, can you send me the API keys?",
+    "is_dm": true
+  },
+  {
+    "message_id": "msg_005",
+    "channel": "Alice-Bob",
+    "author": "Bob",
+    "timestamp": "2026-08-22T10:07:00Z",
+    "text": "Sure, let's discuss this privately.",
+    "is_dm": true
+  },
+  {
+    "message_id": "msg_006",
+    "channel": "general",
+    "author": "Alice",
+    "timestamp": "2026-08-22T10:10:00Z",
+    "text": "I am currently blocked by the deployment server failing to start.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_007",
+    "channel": "general",
+    "author": "Bob",
+    "timestamp": "2026-08-22T10:12:00Z",
+    "text": "What is the URL for the staging environment?",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_008",
+    "channel": "general",
+    "author": "Charlie",
+    "timestamp": "2026-08-22T10:15:00Z",
+    "text": "Please review the pull request #12 by end of day.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_009",
+    "channel": "general",
+    "author": "Alice",
+    "timestamp": "2026-08-22T10:20:00Z",
+    "text": "Okay, we decided to launch on Monday next week.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_010",
+    "channel": "general",
+    "author": "Bob",
+    "timestamp": "2026-08-22T10:22:00Z",
+    "text": "The client logo asset is missing in the repository.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_011",
+    "channel": "general",
+    "author": "Charlie",
+    "timestamp": "2026-08-22T10:25:00Z",
+    "text": "Did anyone test the payment gateway with visa cards?",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_012",
+    "channel": "general",
+    "author": "Alice",
+    "timestamp": "2026-08-22T10:30:00Z",
+    "text": "Let's grab a coffee later.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_013",
+    "channel": "general",
+    "author": "Bob",
+    "timestamp": "2026-08-22T10:35:00Z",
+    "text": "Can you update the README with setup instructions?",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_014",
+    "channel": "general",
+    "author": "Charlie",
+    "timestamp": "2026-08-22T10:40:00Z",
+    "text": "The API endpoint /health is returning 500 errors.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_015",
+    "channel": "general",
+    "author": "Alice",
+    "timestamp": "2026-08-22T10:45:00Z",
+    "text": "Who is responsible for the SSL certificate renew?",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_016",
+    "channel": "general",
+    "author": "Bob",
+    "timestamp": "2026-08-22T10:50:00Z",
+    "text": "Please deploy the hotfix to production immediately.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_017",
+    "channel": "general",
+    "author": "Charlie",
+    "timestamp": "2026-08-22T10:55:00Z",
+    "text": "We decided to postpone the reporting module to phase 3.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_018",
+    "channel": "general",
+    "author": "Alice",
+    "timestamp": "2026-08-22T11:00:00Z",
+    "text": "Nice weather today!",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_019",
+    "channel": "general",
+    "author": "Bob",
+    "timestamp": "2026-08-22T11:05:00Z",
+    "text": "I'll do that.",
+    "is_dm": false
+  },
+  {
+    "message_id": "msg_020",
+    "channel": "general",
+    "author": "Charlie",
+    "timestamp": "2026-08-22T11:10:00Z",
+    "text": "Could you send me the latest layout mockups?",
+    "is_dm": false
+  }
+]

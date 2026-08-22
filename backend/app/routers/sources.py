@@ -8,10 +8,12 @@ from backend.app.schemas.source_schemas import (
     StoredSourceSummary,
     StoredSourceResponse
 )
+from backend.app.schemas.chat_schemas import ChatIngestionRequest
 from backend.app.services.consent_service import ConsentService, ConsentRefusedError
 from backend.app.services.ingestion_service import IngestionService, MalformedTranscriptError
 from backend.app.services.source_persistence_service import SourcePersistenceService
 from backend.app.services.extraction_service import ExtractionService
+from backend.app.services.chat_ingestion_service import ChatIngestionService
 from backend.app.database import get_db
 
 router = APIRouter()
@@ -85,6 +87,28 @@ def ingest_source(payload: SourceIngestionRequest, db: sqlite3.Connection = Depe
         metadata=payload.metadata,
         segments=normalized_segments
     )
+
+# Chat ingestion endpoint
+chat_ingestion_service = ChatIngestionService()
+
+@router.post(
+    "/sources/chat",
+    status_code=status.HTTP_201_CREATED,
+)
+def ingest_chat(
+    payload: ChatIngestionRequest,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    """
+    Ingests chat export file, excludes DMs, indexes channel messages, and classifies signals.
+    """
+    try:
+        return chat_ingestion_service.ingest_chat_channel(db, payload)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Chat ingestion failed: {str(e)}"
+        )
 
 @router.get(
     "/sources",
