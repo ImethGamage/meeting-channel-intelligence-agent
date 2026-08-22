@@ -1,0 +1,36 @@
+{
+  "actions": [
+    {
+      "description": "Fix the login bug",
+      "owner": "Alice",
+      "due_date": "tomorrow",
+      "evidence_quote": "We need to fix the login bug by tomorrow. I'll take care of it."
+    },
+    {
+      "description": "Update the documentation",
+      "owner": "UNSPECIFIED",
+      "due_date": "UNSPECIFIED",
+      "evidence_quote": "Also we should update the documentation."
+    },
+    {
+      "description": "Configure the CI pipeline",
+      "owner": "Charlie",
+      "due_date": "UNSPECIFIED",
+      "evidence_quote": "I will configure the CI pipeline."
+    }
+  ],
+  "decisions": [
+    {
+      "description": "Stick to Heroku",
+      "evidence_quote": "Okay, so we decided to stick to Heroku."
+    }
+  ],
+  "risks": [
+    {
+      "description": "Database scaling risk",
+      "severity": "HIGH",
+      "affected_area": "database",
+      "evidence_quote": "If we don't scale the database, the server will crash during the demo. That's a high risk."
+    }
+  ]
+}

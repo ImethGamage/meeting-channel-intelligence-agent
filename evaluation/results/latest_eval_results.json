@@ -1,0 +1,9 @@
+{
+  "action_recall": 1.0,
+  "false_positives": 0,
+  "fabricated_quote_count": 0,
+  "owner_accuracy": 1.0,
+  "unspecified_correctness": 1.0,
+  "invented_date_count": 0,
+  "deferred_decision_test": "PASS"
+}

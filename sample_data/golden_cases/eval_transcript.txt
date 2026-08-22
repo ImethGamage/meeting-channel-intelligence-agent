@@ -1,0 +1,7 @@
+[00:01:00] Alice: We need to fix the login bug by tomorrow. I'll take care of it.
+[00:01:15] Bob: Good. Also we should update the documentation.
+[00:01:30] Charlie: I will configure the CI pipeline.
+[00:01:45] Alice: Should we switch to AWS next week?
+[00:02:00] Bob: We considered AWS, but let's stick to Heroku for now.
+[00:02:15] Charlie: Okay, so we decided to stick to Heroku.
+[00:02:30] Alice: If we don't scale the database, the server will crash during the demo. That's a high risk.
