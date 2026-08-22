@@ -60,6 +60,19 @@ class SourcePersistenceService:
                         segment.order_index
                     )
                 )
+                conn.execute(
+                    """
+                    INSERT INTO segments_fts (text, source_id, segment_id, speaker, timestamp)
+                    VALUES (?, ?, ?, ?, ?);
+                    """,
+                    (
+                        segment.text,
+                        source_id,
+                        segment.id,
+                        segment.speaker,
+                        segment.timestamp
+                    )
+                )
 
             # Record audit log
             conn.execute(

@@ -106,6 +106,51 @@ def init_db() -> None:
             );
         """)
 
+        # Create segments_fts FTS5 virtual table
+        conn.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS segments_fts USING fts5(
+                text,
+                source_id UNINDEXED,
+                segment_id UNINDEXED,
+                speaker UNINDEXED,
+                timestamp UNINDEXED
+            );
+        """)
+
+        # Create chat_signals table
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_signals (
+                id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                segment_id TEXT NOT NULL,
+                channel TEXT,
+                author TEXT,
+                classification TEXT,
+                confidence REAL,
+                created_at TEXT,
+                FOREIGN KEY(source_id) REFERENCES sources(id),
+                FOREIGN KEY(segment_id) REFERENCES segments(id)
+            );
+        """)
+
+        # Create digests table
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS digests (
+                id TEXT PRIMARY KEY,
+                channel_or_scope TEXT,
+                date TEXT,
+                content TEXT,
+                created_at TEXT
+            );
+        """)
+
+        # Sync existing segments into FTS5 virtual table
+        conn.execute("""
+            INSERT INTO segments_fts(text, source_id, segment_id, speaker, timestamp)
+            SELECT text, source_id, id, speaker, timestamp FROM segments
+            WHERE id NOT IN (SELECT segment_id FROM segments_fts);
+        """)
+
         conn.commit()
     finally:
         conn.close()
