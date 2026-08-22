@@ -5,5 +5,10 @@
   "owner_accuracy": 1.0,
   "unspecified_correctness": 1.0,
   "invented_date_count": 0,
-  "deferred_decision_test": "PASS"
+  "deferred_decision_test": "PASS",
+  "qa_retrieval_correct": 5,
+  "qa_not_found_correct": 1,
+  "chat_precision": 1.0,
+  "dm_exclusion_ok": true,
+  "approval_enforcement": "PASS"
 }

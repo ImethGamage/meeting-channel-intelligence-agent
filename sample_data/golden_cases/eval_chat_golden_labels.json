@@ -1,0 +1,20 @@
+{
+  "msg_001": "noise",
+  "msg_002": "noise",
+  "msg_003": "decision",
+  "msg_006": "blocker",
+  "msg_007": "question",
+  "msg_008": "request",
+  "msg_009": "decision",
+  "msg_010": "blocker",
+  "msg_011": "question",
+  "msg_012": "noise",
+  "msg_013": "request",
+  "msg_014": "blocker",
+  "msg_015": "question",
+  "msg_016": "request",
+  "msg_017": "decision",
+  "msg_018": "noise",
+  "msg_019": "noise",
+  "msg_020": "request"
+}

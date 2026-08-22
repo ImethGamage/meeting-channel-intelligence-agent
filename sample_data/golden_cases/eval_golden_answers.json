@@ -32,5 +32,37 @@
       "affected_area": "database",
       "evidence_quote": "If we don't scale the database, the server will crash during the demo. That's a high risk."
     }
+  ],
+  "qa": [
+    {
+      "question": "Who will fix the login bug?",
+      "expected_status": "ANSWERED",
+      "expected_source_id": "src_eval_1"
+    },
+    {
+      "question": "What are we doing with the CI pipeline?",
+      "expected_status": "ANSWERED",
+      "expected_source_id": "src_eval_1"
+    },
+    {
+      "question": "What database scaling issue is high risk?",
+      "expected_status": "ANSWERED",
+      "expected_source_id": "src_eval_1"
+    },
+    {
+      "question": "Did we decide to use Heroku or AWS?",
+      "expected_status": "ANSWERED",
+      "expected_source_id": "src_eval_1"
+    },
+    {
+      "question": "What should we do regarding documentation?",
+      "expected_status": "ANSWERED",
+      "expected_source_id": "src_eval_1"
+    },
+    {
+      "question": "When is the next release date of the mobile app?",
+      "expected_status": "NOT_FOUND",
+      "expected_source_id": null
+    }
   ]
 }

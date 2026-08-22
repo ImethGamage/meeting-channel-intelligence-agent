@@ -30,6 +30,9 @@ def db():
     conn.execute("DELETE FROM tracker_items;")
     conn.execute("DELETE FROM audit_logs;")
     conn.execute("DELETE FROM extractions;")
+    conn.execute("DELETE FROM segments_fts;")
+    conn.execute("DELETE FROM chat_signals;")
+    conn.execute("DELETE FROM digests;")
     conn.execute("DELETE FROM segments;")
     conn.execute("DELETE FROM sources;")
     conn.commit()
@@ -634,3 +637,268 @@ def test_tracker_write_attempts_logged(db, mock_llm):
     
     assert "tracker_write_succeeded" in logs
     assert "tracker_write_deduplicated" in logs
+
+
+# DAY 3 - Q&A TESTS
+
+def test_qa_relevant_question_retrieves_source(db, mock_llm):
+    """Q&A 1. Relevant question retrieves expected source."""
+    source_id = ingest_source(client, text="[00:01:00] Alice: The project launch is rescheduled for October 5th.")
+    
+    # We must trigger DB sync so FTS5 is populated since db fixture cleared it
+    db.execute("""
+        INSERT INTO segments_fts(text, source_id, segment_id, speaker, timestamp)
+        SELECT text, source_id, id, speaker, timestamp FROM segments
+        WHERE id NOT IN (SELECT segment_id FROM segments_fts);
+    """)
+    db.commit()
+
+    from backend.app.services.qa_service import LLMQAOutput
+    mock_llm.set_response(LLMQAOutput(status="ANSWERED", answer="The launch is rescheduled for October 5th."))
+    
+    response = client.post("/qa", json={"question": "When is the project launch rescheduled?"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ANSWERED"
+    assert "October 5th" in data["answer"]
+    assert len(data["citations"]) > 0
+    assert data["citations"][0]["source_id"] == source_id
+
+def test_qa_citations_integrity(db, mock_llm):
+    """Q&A 2-4. Response includes citations, source_id exists, and text matches segment."""
+    source_id = ingest_source(client, text="[00:01:00] Charlie: Remember to back up the database daily.")
+    db.execute("""
+        INSERT INTO segments_fts(text, source_id, segment_id, speaker, timestamp)
+        SELECT text, source_id, id, speaker, timestamp FROM segments
+        WHERE id NOT IN (SELECT segment_id FROM segments_fts);
+    """)
+    db.commit()
+
+    from backend.app.services.qa_service import LLMQAOutput
+    mock_llm.set_response(LLMQAOutput(status="ANSWERED", answer="Charlie said to back up the database daily."))
+    
+    response = client.post("/qa", json={"question": "database backup"})
+    data = response.json()
+    
+    assert data["status"] == "ANSWERED"
+    citation = data["citations"][0]
+    assert citation["source_id"] == source_id
+    assert "back up the database" in citation["quote"]
+
+def test_qa_unanswerable_returns_not_found(db, mock_llm):
+    """Q&A 5. Unanswerable question returns NOT_FOUND."""
+    source_id = ingest_source(client, text="[00:01:00] Bob: Normal project discussion.")
+    db.execute("""
+        INSERT INTO segments_fts(text, source_id, segment_id, speaker, timestamp)
+        SELECT text, source_id, id, speaker, timestamp FROM segments
+        WHERE id NOT IN (SELECT segment_id FROM segments_fts);
+    """)
+    db.commit()
+
+    from backend.app.services.qa_service import LLMQAOutput
+    mock_llm.set_response(LLMQAOutput(status="NOT_FOUND", answer=None))
+    
+    response = client.post("/qa", json={"question": "What is the capital of France?"})
+    data = response.json()
+    assert data["status"] == "NOT_FOUND"
+    assert data["answer"] is None
+    assert len(data["citations"]) == 0
+
+def test_qa_empty_retrieval_no_llm_call(db, mock_llm):
+    """Q&A 6. Clearly empty retrieval does not call LLM."""
+    mock_llm.set_response(None) # Should not be reached
+    response = client.post("/qa", json={"question": "nonexistentterm"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "NOT_FOUND"
+    assert mock_llm.call_count == 0
+
+
+# DAY 3 - CHAT INGESTION & CLASSIFICATION TESTS
+
+def test_chat_ingestion_success(db, mock_llm):
+    """Chat 7. Channel export ingests successfully."""
+    from backend.app.schemas.chat_schemas import ChatSignalCandidate
+    mock_llm.set_response(ChatSignalCandidate(classification="noise", confidence=0.90))
+
+    payload = {
+        "messages": [
+            {
+                "message_id": "msg_c1",
+                "channel": "dev",
+                "author": "Alice",
+                "timestamp": "2026-08-22T12:00:00Z",
+                "text": "Hello channel!",
+                "is_dm": False
+            }
+        ]
+    }
+    response = client.post("/sources/chat", json=payload)
+    assert response.status_code == 201
+    data = response.json()
+    assert data["ingested_count"] == 1
+    assert data["skipped_dms"] == 0
+    assert len(data["signals"]) == 1
+
+def test_chat_dm_exclusion(db, mock_llm):
+    """Chat 8-9. DMs are excluded before LLM, and mock LLM is never called for DMs."""
+    # We set preset response to None so if LLM is called, it crashes,
+    # but since it's skipped, it should not call LLM.
+    mock_llm.preset_response = None
+    
+    payload = {
+        "messages": [
+            {
+                "message_id": "msg_dm1",
+                "channel": "Alice-Bob",
+                "author": "Alice",
+                "timestamp": "2026-08-22T12:01:00Z",
+                "text": "Private DM message.",
+                "is_dm": True
+            }
+        ]
+    }
+    response = client.post("/sources/chat", json=payload)
+    assert response.status_code == 201
+    data = response.json()
+    assert data["ingested_count"] == 0
+    assert data["skipped_dms"] == 1
+    assert mock_llm.call_count == 0
+
+def test_chat_signal_classification_labels(db, mock_llm):
+    """Chat 10-14. Classification labels work and noise is not an actionable extraction."""
+    from backend.app.schemas.chat_schemas import ChatSignalCandidate
+    
+    class LabelMockLLM:
+        def __init__(self):
+            self.call_count = 0
+        def extract(self, prompt, schema, retry_feedback=None):
+            self.call_count += 1
+            if "decided" in prompt:
+                return ChatSignalCandidate(classification="decision", confidence=0.95)
+            elif "blocked" in prompt:
+                return ChatSignalCandidate(classification="blocker", confidence=0.95)
+            elif "What" in prompt:
+                return ChatSignalCandidate(classification="question", confidence=0.95)
+            elif "Please" in prompt:
+                return ChatSignalCandidate(classification="request", confidence=0.95)
+            return ChatSignalCandidate(classification="noise", confidence=0.95)
+
+    custom_mock = LabelMockLLM()
+    from backend.app.services.chat_ingestion_service import ChatIngestionService
+    from backend.app.schemas.chat_schemas import ChatIngestionRequest, ChatMessageIngestion
+    
+    service = ChatIngestionService(llm_adapter=custom_mock)
+    req = ChatIngestionRequest(
+        messages=[
+            ChatMessageIngestion(message_id="m1", channel="dev", author="A", timestamp="T", text="We decided to use SQLite.", is_dm=False),
+            ChatMessageIngestion(message_id="m2", channel="dev", author="B", timestamp="T", text="I am blocked by servers.", is_dm=False),
+            ChatMessageIngestion(message_id="m3", channel="dev", author="C", timestamp="T", text="What is the port?", is_dm=False),
+            ChatMessageIngestion(message_id="m4", channel="dev", author="D", timestamp="T", text="Please deploy now.", is_dm=False),
+            ChatMessageIngestion(message_id="m5", channel="dev", author="E", timestamp="T", text="Normal noise post.", is_dm=False)
+        ]
+    )
+    res = service.ingest_chat_channel(db, req)
+    
+    assert res["ingested_count"] == 5
+    # Verify exact classifications in database
+    cursor = db.cursor()
+    cursor.execute("SELECT segment_id, classification FROM chat_signals ORDER BY segment_id ASC;")
+    signals = dict(cursor.fetchall())
+    
+    assert signals["m1"] == "decision"
+    assert signals["m2"] == "blocker"
+    assert signals["m3"] == "question"
+    assert signals["m4"] == "request"
+    assert signals["m5"] == "noise"
+
+
+# DAY 3 - DIGEST TESTS
+
+def test_digest_excludes_pending_and_manual_override(db, mock_llm):
+    """Digest 15-19. Digest uses approved records, excludes PENDING, persists, and respects manual override."""
+    # 1. Ingest meeting and create extraction
+    source_id = ingest_source(client)
+    mock_llm.set_response(RootModel[List[ActionCandidate]]([
+        ActionCandidate(
+            description="Fix registration bug",
+            owner="Alice",
+            due_date="tomorrow",
+            evidence_quote="I will prepare presentation by tomorrow.",
+            confidence=0.95
+        )
+    ]))
+    client.post(f"/sources/{source_id}/extract?extraction_type=action")
+    
+    # 2. Get pending extraction ID and verify it exists
+    extractions = client.get(f"/sources/{source_id}/extractions").json()
+    ext_id = extractions[0]["id"]
+    
+    # 3. Setup mock digest return for LLM
+    from backend.app.services.digest_service import LLMDigestOutput
+    mock_llm.set_response(LLMDigestOutput(
+        things_that_moved=["Alice will fix registration bug [Item 1]"],
+        needs_attention=["Server slowdown observed [Item 2]"],
+        to_decide=["Should we scale database [Item 3]"]
+    ))
+
+    # 4. Generate digest for today. Since it's PENDING, the item list is empty,
+    # resulting in an empty digest (excluding pending item!)
+    response_pending = client.post(f"/digest/run?date=2026-08-22")
+    assert response_pending.status_code == 200
+    data_p = response_pending.json()
+    assert len(data_p["content"]["things_that_moved"]) == 0 # Excluded!
+
+    # 5. Approve the extraction
+    client.post(f"/review/{ext_id}/approve", json={"reviewer": "test_human"})
+
+    # 6. Add a chat signal for the same date to make context non-empty
+    from backend.app.schemas.chat_schemas import ChatSignalCandidate
+    mock_llm.set_response(ChatSignalCandidate(classification="blocker", confidence=0.90))
+    client.post("/sources/chat", json={
+        "messages": [
+            {
+                "message_id": "msg_dig_chat",
+                "channel": "dev",
+                "author": "Bob",
+                "timestamp": "2026-08-22T12:00:00Z",
+                "text": "Server slowdown observed.",
+                "is_dm": False
+            }
+        ]
+    })
+
+    # Restore digest preset response
+    mock_llm.set_response(LLMDigestOutput(
+        things_that_moved=["Alice will fix registration bug [Item 1]"],
+        needs_attention=["Server slowdown observed [Item 2]"],
+        to_decide=[]
+    ))
+
+    # 7. Run digest with date override
+    response_approved = client.post("/digest/run", json={"date": "2026-08-22"})
+    assert response_approved.status_code == 200
+    data_a = response_approved.json()
+    
+    assert len(data_a["content"]["things_that_moved"]) == 1
+    assert data_a["content"]["things_that_moved"][0]["summary"] == "Alice will fix registration bug"
+    # Citations correctly enriched from DB
+    citations = data_a["content"]["things_that_moved"][0]["citations"]
+    assert len(citations) == 1
+    assert citations[0]["source_id"] == source_id
+
+    # 8. Check lookup endpoint
+    response_get = client.get("/digest/2026-08-22")
+    assert response_get.status_code == 200
+    assert response_get.json()["id"] == data_a["id"]
+
+def test_scheduler_configuration(db):
+    """Digest 20. Scheduler is configured to call the same digest logic."""
+    from backend.app.scheduler import scheduler, start_scheduler, stop_scheduler
+    # Start scheduler
+    start_scheduler()
+    job = scheduler.get_job('daily_digest_job')
+    assert job is not None
+    assert job.func.__name__ == 'run_scheduled_digest'
+    stop_scheduler()
+
