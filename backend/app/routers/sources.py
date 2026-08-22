@@ -11,6 +11,7 @@ from backend.app.schemas.source_schemas import (
 from backend.app.services.consent_service import ConsentService, ConsentRefusedError
 from backend.app.services.ingestion_service import IngestionService, MalformedTranscriptError
 from backend.app.services.source_persistence_service import SourcePersistenceService
+from backend.app.services.extraction_service import ExtractionService
 from backend.app.database import get_db
 
 router = APIRouter()
@@ -125,3 +126,97 @@ def get_source(source_id: str, db: sqlite3.Connection = Depends(get_db)):
             detail=f"Source with ID {source_id} not found."
         )
     return source_details
+
+
+# Extraction endpoints
+extraction_service = ExtractionService()
+
+@router.post(
+    "/sources/{source_id}/extract",
+    status_code=status.HTTP_200_OK,
+)
+def extract_source(
+    source_id: str,
+    extraction_type: str = "action",
+    db: sqlite3.Connection = Depends(get_db)
+):
+    """
+    Triggers LLM extraction for the source based on extraction_type ('action', 'decision', 'risk').
+    """
+    try:
+        results = extraction_service.run_extraction(db, source_id, extraction_type)
+        return {"message": f"Extraction completed. Extracted {len(results)} candidate(s).", "results": results}
+    except ConsentRefusedError as e:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(e)
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Extraction failed: {str(e)}"
+        )
+
+@router.get(
+    "/sources/{source_id}/extractions",
+    status_code=status.HTTP_200_OK,
+)
+def get_source_extractions(
+    source_id: str,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    """
+    Retrieves stored extractions (actions, decisions, risks) for a given source.
+    """
+    try:
+        # Check source exists
+        source = persistence_service.get_source(db, source_id)
+        if not source:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Source with ID {source_id} not found."
+            )
+        
+        rows = persistence_service.list_extractions_by_source(db, source_id)
+        
+        import json
+        extractions = []
+        for row in rows:
+            extra_fields = None
+            if row.get("extra_fields"):
+                try:
+                    extra_fields = json.loads(row["extra_fields"])
+                except Exception:
+                    pass
+            extractions.append({
+                "id": row["id"],
+                "source_id": row["source_id"],
+                "segment_id": row["segment_id"],
+                "extraction_type": row["extraction_type"],
+                "description": row["description"],
+                "owner": row.get("owner", "UNSPECIFIED") or "UNSPECIFIED",
+                "due_date": row.get("due_date", "UNSPECIFIED") or "UNSPECIFIED",
+                "evidence_quote": row["evidence_quote"],
+                "speaker": row.get("speaker"),
+                "timestamp": row.get("timestamp"),
+                "confidence": row["confidence"],
+                "raw_model_output": row.get("raw_model_output"),
+                "review_status": row["review_status"],
+                "reviewer": row.get("reviewer"),
+                "reviewed_at": row.get("reviewed_at"),
+                "extra_fields": extra_fields
+            })
+        return extractions
+    except HTTPException:
+        raise
+    except Exception as db_err:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Database list extractions failed: {str(db_err)}"
+        )
+

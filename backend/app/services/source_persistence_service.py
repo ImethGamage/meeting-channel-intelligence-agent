@@ -215,3 +215,117 @@ class SourcePersistenceService:
             created_at=source_row["created_at"],
             segments=segments
         )
+
+    def save_extraction(
+        self,
+        conn: sqlite3.Connection,
+        extraction_id: str,
+        source_id: str,
+        segment_id: Optional[str],
+        extraction_type: str,
+        description: str,
+        owner: Optional[str],
+        due_date: Optional[str],
+        evidence_quote: str,
+        speaker: Optional[str],
+        timestamp: Optional[str],
+        confidence: float,
+        raw_model_output: str,
+        extra_fields: Optional[str] = None
+    ) -> None:
+        """
+        Inserts a new extraction record with a status of PENDING.
+        """
+        conn.execute(
+            """
+            INSERT INTO extractions (
+                id, source_id, segment_id, extraction_type, description,
+                owner, due_date, evidence_quote, speaker, timestamp,
+                confidence, extra_fields, raw_model_output, review_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                extraction_id,
+                source_id,
+                segment_id,
+                extraction_type,
+                description,
+                owner,
+                due_date,
+                evidence_quote,
+                speaker,
+                timestamp,
+                confidence,
+                extra_fields,
+                raw_model_output,
+                "PENDING"
+            )
+        )
+        conn.commit()
+
+    def get_extraction(self, conn: sqlite3.Connection, extraction_id: str) -> Optional[dict]:
+        """
+        Retrieves a single extraction as a dictionary.
+        """
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM extractions WHERE id = ?;", (extraction_id,))
+        row = cursor.fetchone()
+        if row:
+            return dict(row)
+        return None
+
+    def list_extractions_by_source(self, conn: sqlite3.Connection, source_id: str) -> List[dict]:
+        """
+        Lists all extractions for a given source.
+        """
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM extractions WHERE source_id = ?;", (source_id,))
+        return [dict(row) for row in cursor.fetchall()]
+
+    def list_pending_extractions(self, conn: sqlite3.Connection) -> List[dict]:
+        """
+        Lists all PENDING extractions across all sources.
+        """
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM extractions WHERE review_status = 'PENDING';")
+        return [dict(row) for row in cursor.fetchall()]
+
+    def update_extraction_review(
+        self,
+        conn: sqlite3.Connection,
+        extraction_id: str,
+        review_status: str,
+        reviewer: Optional[str],
+        reviewed_at: Optional[str],
+        description: Optional[str] = None,
+        owner: Optional[str] = None,
+        due_date: Optional[str] = None,
+        extra_fields: Optional[str] = None
+    ) -> None:
+        """
+        Updates an extraction's status and optionally its edited content.
+        Does not touch raw_model_output.
+        """
+        # Build query dynamically
+        query = "UPDATE extractions SET review_status = ?, reviewer = ?, reviewed_at = ?"
+        params = [review_status, reviewer, reviewed_at]
+
+        if description is not None:
+            query += ", description = ?"
+            params.append(description)
+        if owner is not None:
+            query += ", owner = ?"
+            params.append(owner)
+        if due_date is not None:
+            query += ", due_date = ?"
+            params.append(due_date)
+        if extra_fields is not None:
+            query += ", extra_fields = ?"
+            params.append(extra_fields)
+
+        query += " WHERE id = ?;"
+        params.append(extraction_id)
+
+        conn.execute(query, tuple(params))
+        conn.commit()
+
