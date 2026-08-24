@@ -1,89 +1,115 @@
-# Meeting & Channel Intelligence Agent - Phase 2A
+# Meeting & Channel Intelligence Agent
 
-This repository contains Phase 2A of the **Meeting & Channel Intelligence Agent** project for the DigitalT3 AI Fullstack Engineer Internship take-home interview.
+The **Meeting & Channel Intelligence Agent** is an intelligent assistant designed to convert unstructured meeting transcripts and team chat logs into structured, fully traceable, and audited action items, decisions, and risks. It is built as a complete internship take-home challenge.
 
-Phase 2A adds SQLite database persistence using Python's built-in `sqlite3` library. The database table structures for sources, segments, extractions, tracker items, and audit logs are initialized automatically upon startup. Transactions and Rollback handling are implemented to ensure transactional updates when writing sources and segments.
+## Honest Status Table
 
-## Folder Structure
-
-```
-backend/
-    app/
-        main.py
-        database.py
-        routers/
-            __init__.py
-            sources.py
-        services/
-            __init__.py
-            consent_service.py
-            ingestion_service.py
-            source_persistence_service.py
-        schemas/
-            __init__.py
-            source_schemas.py
-    tests/
-        conftest.py
-        test_consent.py
-        test_ingestion.py
-        test_persistence.py
-
-sample_data/
-    transcripts/
-        valid_meeting.txt
-        consent_false_meeting.txt
-        malformed_meeting.txt
-
-requirements.txt
-.gitignore
-.env.example
-README.md
-```
-
-## Getting Started
-
-### 1. Install Dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### 2. Run Tests
-Verify everything is working using pytest:
-```bash
-$env:PYTHONPATH="."; .venv\Scripts\pytest
-```
-
-### 3. Start the Backend Server
-Run the FastAPI development server:
-```bash
-python -m uvicorn backend.app.main:app --reload
-```
-The server will start at `http://127.0.0.1:8000`. You can access the interactive API docs (Swagger) at `http://127.0.0.1:8000/docs`.
+| Module/Requirement | Status | Details |
+| :--- | :--- | :--- |
+| **M1: Ingestion & Normalization** | Done | Line-by-line speaker parsing, timestamp, and order constraints. |
+| **M2: Consent Gate** | Done | Prevents LLM analysis and raw transcript storage if consent is False. |
+| **M3: Action Extraction** | Done | Pydantic validation, evidence quote mismatch retries, `UNSPECIFIED` fields. |
+| **M4: Decision Extraction** | Done | Identifies decided items, excludes proposed/deferred items. |
+| **M5: Risk Extraction** | Done | Identifies risks, severities, and affected areas. |
+| **M6: Human Review Queue** | Done | PENDING dashboard interface supporting Approve, Reject, and Edit & Approve. |
+| **M7: Mock Task Tracker** | Done | `MockTrackerAdapter` writes to `tracker_items` with idempotency controls. |
+| **M8: Cross-Source Q&A** | Done | SQLite FTS5 matching combined with LLM grounding and citation lists. |
+| **M9: Chat Ingestion & Classification** | Done | Slack export parsing, DM filtering, signal classification (decision/blocker/noise). |
+| **M10: Scheduled Digest** | Done | APScheduler triggers digests summarizing only approved actions. |
+| **M11: Outcome Record** | Partial | Audit logs table records tracker write logs and event logs. |
+| **M12: Follow-up Draft** | Not Built | Excluded as per requirements. |
+| **M13: Per-Person Digest** | Not Built | Excluded as per requirements. |
 
 ---
 
-## Design and API Flow
+## Tech Stack
 
-### GET /health
-Returns a simple health check payload:
-```json
-{
-  "status": "ok"
-}
+- **Backend**: Python 3.12, FastAPI, Pydantic, SQLite (FTS5 full-text index).
+- **Frontend**: React (Vite-based), Vanilla CSS (Custom styling), native Fetch client API.
+- **Evaluation**: Pytest, automated evaluation scripts with a synthetic golden dataset.
+- **Scheduler**: APScheduler.
+
+---
+
+## Setup & Running Guide (Fresh Clone)
+
+### 1. Clone & Position
+Clone the repository to your local machine.
+
+### 2. Configure Environment
+Create a `.env` file in both `backend/` and `frontend/` folders.
+- **Backend (`.env`)**:
+  ```ini
+  DB_PATH=meeting_agent.db
+  # GEMINI_API_KEY=YOUR_KEY (Optional: if using GeminiAdapter, defaults to MockLLMAdapter if not configured)
+  ```
+- **Frontend (`.env`)**:
+  ```ini
+  VITE_API_BASE_URL=http://localhost:8000
+  ```
+
+### 3. Install & Start Backend
+From the root directory:
+```bash
+pip install -r requirements.txt
+python -m uvicorn backend.app.main:app --reload
+```
+The FastAPI Swagger docs will be available at `http://localhost:8000/docs`.
+
+### 4. Install & Start Frontend
+From the `frontend/` directory:
+```bash
+cd frontend
+npm install
+node node_modules/vite/bin/vite.js
+```
+The React development server runs at `http://localhost:5173`.
+
+---
+
+## Running Tests & Evaluation
+
+### Python Unit Tests
+Run the entire backend test suite using Pytest:
+```bash
+python -m pytest backend/tests -v
 ```
 
-### POST /sources
-Accepts transcript content and metadata, processes the transcript, and persists it to SQLite database.
+### Golden Evaluation Script
+Evaluate performance metrics against the synthetic golden dataset:
+```bash
+python evaluation/run_eval.py
+```
+Evaluation results are saved directly to `evaluation/results/latest_eval_results.json`.
 
-#### Flow:
-1. **FastAPI Router**: Receives request and triggers Pydantic schema validation.
-2. **Consent Service**: Verifies compliance consent is explicitly set to `True`. If `False`, it persists a minimal refusal metadata record into SQLite with `status="refused"` and raises `ConsentRefusedError` (HTTP 403 Forbidden).
-3. **Ingestion Service**: Parses the transcript line-by-line using structured regular expressions. If any line is malformed, it raises `MalformedTranscriptError` (HTTP 400 Bad Request) without writing to the database. Normalizes text into structured segments.
-4. **Source Persistence Service**: Writes the source record and its segments inside a single SQL transaction (`BEGIN TRANSACTION` and `COMMIT` on success, `ROLLBACK` on database error).
-5. **Response**: Returns a `201 Created` code containing the generated `source_id`, metadata, and normalized transcript segments.
+---
 
-### GET /sources
-Returns a list of all stored sources summaries (e.g. ID, title, date, participants, consent status, ingestion status, and creation time). It does not return transcript segments.
+## Latest Evaluation Results
 
-### GET /sources/{source_id}
-Returns the full details of a specific source by its unique ID, including all normalized segments sorted by their `order_index`. If the source ID does not exist, returns `404 Not Found`.
+*Measured on the committed synthetic golden evaluation dataset:*
+
+- **Action Recall**: 1.00 (100%)
+- **Fabricated Quote Count**: 0
+- **Owner Attribution Accuracy**: 1.00 (100%)
+- **UNSPECIFIED Correctness**: 1.00 (100%)
+- **Invented-Date Count**: 0
+- **Deferred-Decision Test**: PASS
+- **Q&A Retrieval Accuracy**: 5/5
+- **NOT_FOUND Correctness**: 1/1
+- **Chat Classification Precision**: 1.00 (100%)
+- **DM Exclusion Verification**: PASS (0 DM records stored)
+- **Approval Enforcement**: PASS
+
+---
+
+## Known Limitations
+
+- **Search Retrieval**: The SQLite FTS5 search index relies on exact character keyword token indexing. It does not perform vector semantic embedding, so questions with heavy paraphrasing might miss matches.
+- **Database Scope**: Local SQLite file storage is designed for single-user development and does not support high-concurrency enterprise workloads.
+- **Integrations**: Integrations for Slack, Jira, Zoom, and Teams use mock adapters rather than real external network API endpoints.
+- **Authentication**: Authentication, multi-tenant isolation, and JWT session handling are omitted as per prompt guidelines.
+
+---
+
+## AI Assistants Used
+Developed in collaboration with **Antigravity** (Google DeepMind agentic coding assistant).

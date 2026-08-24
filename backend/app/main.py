@@ -27,12 +27,24 @@ async def lifespan(app: FastAPI):
         from backend.app.scheduler import start_scheduler, stop_scheduler
         stop_scheduler()
 
+from fastapi.middleware.cors import CORSMiddleware
+
 app = FastAPI(
     title="Meeting & Channel Intelligence Agent - Phase 2B",
     description="Backend with SQLite persistence, LLM extraction, evidence validation, review system, and tracker adapter.",
     version="2.0.0",
     lifespan=lifespan,
 )
+
+# CORS middleware configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 # Register routers
 app.include_router(sources_router, tags=["Ingestion"])
