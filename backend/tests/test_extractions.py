@@ -902,3 +902,163 @@ def test_scheduler_configuration(db):
     assert job.func.__name__ == 'run_scheduled_digest'
     stop_scheduler()
 
+
+def test_mock_demo_mode(db, mock_llm, monkeypatch):
+    """Test MOCK_DEMO_MODE=true works end-to-end for action, decision, risk,
+    verifying evidence validation, SQLite persistence, and review state.
+    """
+    # 1. Enable mock demo mode in environment
+    monkeypatch.setenv("MOCK_DEMO_MODE", "true")
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+
+    # Demo transcript to ingest
+    demo_transcript = (
+        "[00:00:10] Sarah: Good morning everyone. Let's go through the current release plan.\n"
+        "[00:00:25] John: The authentication API is almost finished. I'll complete the remaining work by Friday.\n"
+        "[00:00:45] Sarah: Great. John, please also update the API documentation after you finish the authentication work.\n"
+        "[00:01:05] Priya: Someone needs to check the database migration before we deploy to production.\n"
+        "[00:01:25] Sarah: Agreed. We decided to move the production deployment to next Monday.\n"
+        "[00:01:45] John: I think we should replace PostgreSQL with MongoDB for the reporting module.\n"
+        "[00:02:05] Sarah: Let's not make that decision yet. We'll discuss the database change again in the next architecture meeting.\n"
+        "[00:02:25] Priya: There is a risk that the database migration could delay the production release.\n"
+        "[00:02:45] John: I'll run the integration tests before the deployment.\n"
+        "[00:03:05] Sarah: Perfect. Let's review the remaining issues tomorrow and make sure we're ready for Monday."
+    )
+    
+    source_id = ingest_source(client, consent=True, text=demo_transcript)
+
+    # Make sure preset response is None so demo mode is triggered
+    mock_llm.preset_response = None
+    mock_llm.call_count = 0
+
+    # 2. Test ACTION extraction demo responses
+    response_action = client.post(f"/sources/{source_id}/extract?extraction_type=action")
+    assert response_action.status_code == 200
+    res_data = response_action.json()
+    assert "results" in res_data
+    assert len(res_data["results"]) == 4
+
+    extractions = client.get(f"/sources/{source_id}/extractions").json()
+    action_extractions = [e for e in extractions if e["extraction_type"] == "action"]
+    assert len(action_extractions) == 4
+    
+    # Verify exact details of actions
+    # Action 1
+    assert action_extractions[0]["description"] == "Complete the remaining authentication API work"
+    assert action_extractions[0]["owner"] == "John"
+    assert action_extractions[0]["due_date"] == "Friday"
+    assert action_extractions[0]["evidence_quote"] == "The authentication API is almost finished. I'll complete the remaining work by Friday."
+    assert action_extractions[0]["review_status"] == "PENDING"
+    
+    # Action 2
+    assert action_extractions[1]["description"] == "Update the API documentation"
+    assert action_extractions[1]["owner"] == "John"
+    assert action_extractions[1]["due_date"] == "UNSPECIFIED"
+    assert action_extractions[1]["evidence_quote"] == "Great. John, please also update the API documentation after you finish the authentication work."
+    assert action_extractions[1]["review_status"] == "PENDING"
+
+    # Action 3
+    assert action_extractions[2]["description"] == "Check the database migration before production deployment"
+    assert action_extractions[2]["owner"] == "UNSPECIFIED"
+    assert action_extractions[2]["due_date"] == "UNSPECIFIED"
+    assert action_extractions[2]["evidence_quote"] == "Someone needs to check the database migration before we deploy to production."
+    assert action_extractions[2]["review_status"] == "PENDING"
+
+    # Action 4
+    assert action_extractions[3]["description"] == "Run integration tests before deployment"
+    assert action_extractions[3]["owner"] == "John"
+    assert action_extractions[3]["due_date"] == "UNSPECIFIED"
+    assert action_extractions[3]["evidence_quote"] == "I'll run the integration tests before the deployment."
+    assert action_extractions[3]["review_status"] == "PENDING"
+
+    # 3. Test DECISION extraction demo responses
+    response_decision = client.post(f"/sources/{source_id}/extract?extraction_type=decision")
+    assert response_decision.status_code == 200
+    res_data_decision = response_decision.json()
+    assert len(res_data_decision["results"]) == 1
+
+    extractions_dec = client.get(f"/sources/{source_id}/extractions").json()
+    decision_extractions = [e for e in extractions_dec if e["extraction_type"] == "decision"]
+    assert len(decision_extractions) == 1
+    assert decision_extractions[0]["description"] == "Move the production deployment to next Monday"
+    assert decision_extractions[0]["evidence_quote"] == "Agreed. We decided to move the production deployment to next Monday."
+    assert decision_extractions[0]["review_status"] == "PENDING"
+    assert decision_extractions[0]["extra_fields"]["stated_by"] == "Sarah"
+
+    # 4. Test RISK extraction demo responses
+    response_risk = client.post(f"/sources/{source_id}/extract?extraction_type=risk")
+    assert response_risk.status_code == 200
+    res_data_risk = response_risk.json()
+    assert len(res_data_risk["results"]) == 1
+
+    extractions_risk = client.get(f"/sources/{source_id}/extractions").json()
+    risk_extractions = [e for e in extractions_risk if e["extraction_type"] == "risk"]
+    assert len(risk_extractions) == 1
+    assert risk_extractions[0]["description"] == "Database migration could delay the production release"
+    assert risk_extractions[0]["evidence_quote"] == "There is a risk that the database migration could delay the production release."
+    assert risk_extractions[0]["review_status"] == "PENDING"
+    assert risk_extractions[0]["extra_fields"]["affected_area"] == "production release"
+
+    # 5. Disable mock demo mode and verify normal set_response still works and when not set it raises ValueError
+    monkeypatch.undo() # removes MOCK_DEMO_MODE environment variable
+    
+    mock_llm.preset_response = None
+    mock_llm.call_count = 0
+    # Should raise error now because preset response is not set and demo mode is off
+    response_error = client.post(f"/sources/{source_id}/extract?extraction_type=action")
+    assert response_error.status_code == 500
+    assert "MockLLMAdapter preset response is not set" in response_error.json()["detail"]
+
+    # 6. Verify that normal set_response still works when demo mode is disabled
+    from pydantic import RootModel
+    mock_llm.set_response(RootModel[List[ActionCandidate]]([
+        ActionCandidate(
+            description="Manually preset action",
+            owner="Alice",
+            due_date="tomorrow",
+            evidence_quote="I'll run the integration tests before the deployment.",
+            confidence=0.99
+        )
+    ]))
+    response_normal = client.post(f"/sources/{source_id}/extract?extraction_type=action")
+    assert response_normal.status_code == 200
+    assert len(response_normal.json()["results"]) == 1
+    assert response_normal.json()["results"][0]["description"] == "Manually preset action"
+
+    # 7. Consent = False check: produces LLM call_count == 0
+    mock_llm.call_count = 0
+    payload_no_consent = {
+        "metadata": {
+            "title": "Meeting No Consent Demo Test",
+            "date": "2026-08-22",
+            "participants": ["Alice"],
+            "consent": False
+        },
+        "transcript": "[00:01:00] Alice: Should not be processed."
+    }
+    response_no_consent_ingest = client.post("/sources", json=payload_no_consent)
+    assert response_no_consent_ingest.status_code == 403
+    
+    # Retrieve refused ID from DB
+    cursor = db.cursor()
+    cursor.execute("SELECT id FROM sources WHERE status = 'refused' AND title = 'Meeting No Consent Demo Test';")
+    refused_row = cursor.fetchone()
+    assert refused_row is not None
+    refused_id = refused_row[0]
+
+    # Try to extract
+    response_no_consent_extract = client.post(f"/sources/{refused_id}/extract?extraction_type=action")
+    assert response_no_consent_extract.status_code == 403
+    assert mock_llm.call_count == 0
+
+    # Cleanup DB
+    db.execute("DELETE FROM tracker_items;")
+    db.execute("DELETE FROM audit_logs;")
+    db.execute("DELETE FROM extractions;")
+    db.execute("DELETE FROM segments_fts;")
+    db.execute("DELETE FROM chat_signals;")
+    db.execute("DELETE FROM digests;")
+    db.execute("DELETE FROM segments;")
+    db.execute("DELETE FROM sources;")
+    db.commit()
+
